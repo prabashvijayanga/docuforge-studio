@@ -25,7 +25,7 @@ jobs:
         run: npm run build
 
   backend-ci:
-    name: FastAPI Lint & Import Check
+    name: FastAPI Lint, Import & Pytest Suite
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,11 +33,13 @@ jobs:
         with:
           python-version: "3.11"
           cache: "pip"
-      - name: Install Dependencies & Ruff
+      - name: Install Dependencies, Linter & Test Runner
         run: |
           pip install -r requirements.txt
-          pip install ruff
+          pip install ruff pytest httpx
       - name: Run Ruff Linter
-        run: ruff check api/
+        run: ruff check api/ tests/
       - name: Verify FastAPI App Imports
         run: python -c "from api.index import app; print('FastAPI app loaded successfully')"
+      - name: Run Pytest Security & Engine Suite
+        run: pytest -v
