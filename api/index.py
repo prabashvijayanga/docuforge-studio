@@ -1,29 +1,30 @@
-import os
 import logging
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+import os
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from typing import List
 from PIL import Image
+
 from api.services.pdf_service import (
-    process_organize_pdf,
-    convert_images_to_pdf,
-    merge_multiple_pdfs,
     compress_pdf_stream,
-    pdf_to_images_zip,
-    pdf_to_word_docx,
-    pdf_to_pptx_stream,
-    pdf_to_excel_xlsx,
-    pdf_to_markdown_md,
-    pdf_to_html_stream,
-    pdf_to_txt_stream,
+    convert_images_to_pdf,
     docx_to_pdf_stream,
-    pptx_to_pdf_stream,
-    xlsx_to_pdf_stream,
-    md_to_pdf_stream,
-    html_to_pdf_stream,
-    txt_to_pdf_stream,
     generate_study_pack_json,
+    html_to_pdf_stream,
+    md_to_pdf_stream,
+    merge_multiple_pdfs,
+    pdf_to_excel_xlsx,
+    pdf_to_html_stream,
+    pdf_to_images_zip,
+    pdf_to_markdown_md,
+    pdf_to_pptx_stream,
+    pdf_to_txt_stream,
+    pdf_to_word_docx,
+    pptx_to_pdf_stream,
+    process_organize_pdf,
+    txt_to_pdf_stream,
+    xlsx_to_pdf_stream,
 )
 
 Image.MAX_IMAGE_PIXELS = 100_000_000
@@ -105,7 +106,7 @@ async def organize_endpoint(
 
 @app.post("/api/py/images-to-pdf")
 async def images_to_pdf_endpoint(
-    files: List[UploadFile] = File(...),
+    files: list[UploadFile] = File(...),
     page_size: str = Form("A4"),
     margin: int = Form(24),
 ):
@@ -129,7 +130,7 @@ async def images_to_pdf_endpoint(
 
 
 @app.post("/api/py/merge")
-async def merge_endpoint(files: List[UploadFile] = File(...)):
+async def merge_endpoint(files: list[UploadFile] = File(...)):
     if len(files) > MAX_FILES_COUNT:
         raise HTTPException(status_code=400, detail=f"Maximum {MAX_FILES_COUNT} PDFs allowed.")
     try:

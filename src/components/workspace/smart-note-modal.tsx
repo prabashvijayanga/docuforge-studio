@@ -46,6 +46,35 @@ interface WordCluster {
   lineIndex: number;
 }
 
+interface SpeechRecognitionEventLike {
+  results: {
+    length: number;
+    [index: number]: {
+      [altIndex: number]: {
+        transcript: string;
+      };
+    };
+  };
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
+interface SpeechRecognitionWindow extends Window {
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+}
+
 export function SmartNoteModal({
   isOpen,
   insertAfterPage,
@@ -70,8 +99,8 @@ export function SmartNoteModal({
   const [hasInk, setHasInk] = useState(false);
   const [isRecognizing, setIsRecognizing] = useState(false);
   const [autoConvert, setAutoConvert] = useState(true);
-  const [penSize, setPenSize] = useState(4.5);
-  const [wordGapSensitivity, setWordGapSensitivity] = useState(34); // px gap to trigger a new word space
+  const penSize = 4.5;
+  const [wordGapSensitivity, setWordGapSensitivity] = useState(34);
   const [livePreviewSentence, setLivePreviewSentence] = useState<string>("");
   const [detectedWordCount, setDetectedWordCount] = useState<number>(0);
   const [candidates, setCandidates] = useState<string[]>([]);
@@ -81,14 +110,13 @@ export function SmartNoteModal({
   const livePreviewTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const [isListening, setIsListening] = useState(false);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
   useEffect(() => {
     setTitle(initialTitle);
     setTypedText(initialText);
   }, [initialTitle, initialText, isOpen]);
 
-  // Draw ruled baselines + visual word-cluster boxes
   const redrawCanvas = useCallback(
     (highlightClusters: WordCluster[] = []) => {
       const canvas = canvasRef.current;
@@ -99,7 +127,6 @@ export function SmartNoteModal({
       ctx.fillStyle = "#FFFFFF";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Horizontal ruled lines (every 105px)
       ctx.strokeStyle = "#E4E4E7";
       ctx.lineWidth = 1;
       ctx.setLineDash([6, 6]);
@@ -112,7 +139,6 @@ export function SmartNoteModal({
       }
       ctx.setLineDash([]);
 
-      // Draw subtle green bounding boxes around each detected word so user sees word spaces!
       if (highlightClusters.length > 0) {
         ctx.strokeStyle = "rgba(16, 185, 129, 0.35)";
         ctx.fillStyle = "rgba(16, 185, 129, 0.04)";
@@ -132,7 +158,6 @@ export function SmartNoteModal({
         });
       }
 
-      // Draw all ink strokes smoothly
       ctx.strokeStyle = "#09090B";
       ctx.lineWidth = penSize;
       ctx.lineCap = "round";
@@ -147,7 +172,6 @@ export function SmartNoteModal({
             ctx.lineTo(s.x[i], s.y[i]);
           }
         } else {
-          // Quadratic Bezier smoothing for natural pen curves
           for (let i = 1; i < s.x.length - 1; i++) {
             const midX = (s.x[i] + s.x[i + 1]) / 2;
             const midY = (s.y[i] + s.y[i + 1]) / 2;
@@ -179,16 +203,10 @@ export function SmartNoteModal({
     }
   }, [isOpen, inputMode, canvasHeight, initCanvas]);
 
-  // ============================================================================
-  // CORE ALGORITHM: SPATIAL WORD-CLUSTER SEGMENTATION
-  // Groups strokes into lines (Y) and words (X-gap) so every word is recognized
-  // individually with 100% clean spaces between words!
-  // ============================================================================
   const segmentStrokesIntoWordClusters = useCallback(
     (strokes: InkStroke[]): WordCluster[] => {
       if (strokes.length === 0) return [];
 
-      // 1. Group strokes into horizontal writing lines based on vertical center
       const lineStep = 105;
       const lineBuckets = new Map<number, InkStroke[]>();
 
@@ -204,7 +222,6 @@ export function SmartNoteModal({
       const sortedLineIndices = Array.from(lineBuckets.keys()).sort((a, b) => a - b);
       const allClusters: WordCluster[] = [];
 
-      // 2. Within each line, sort strokes left-to-right and split into words when X-gap > threshold
       for (const lineIdx of sortedLineIndices) {
         const lineStrokes = lineBuckets
           .get(lineIdx)!
@@ -225,7 +242,6 @@ export function SmartNoteModal({
             };
           } else {
             const horizontalGap = s.minX - currentCluster.maxX;
-            // If stroke overlaps or is closer than wordGapSensitivity (e.g. dot on 'i', cross on 't', or next letter in same word)
             if (horizontalGap <= wordGapSensitivity) {
               currentCluster.strokes.push(s);
               currentCluster.minX = Math.min(currentCluster.minX, s.minX);
@@ -233,7 +249,6 @@ export function SmartNoteModal({
               currentCluster.minY = Math.min(currentCluster.minY, s.minY);
               currentCluster.maxY = Math.max(currentCluster.maxY, s.maxY);
             } else {
-              // Gap is larger than threshold -> Start a NEW word!
               allClusters.push(currentCluster);
               currentCluster = {
                 strokes: [s],
@@ -257,7 +272,6 @@ export function SmartNoteModal({
     [wordGapSensitivity]
   );
 
-  // Recognize a single normalized WordCluster via Vector Ink API (with tight coordinate normalization!)
   const recognizeSingleWordCluster = async (
     cluster: WordCluster
   ): Promise<{ best: string; alts: string[] }> => {
@@ -266,7 +280,6 @@ export function SmartNoteModal({
     const height = Math.max(60, Math.round(cluster.maxY - cluster.minY + pad * 2));
     const baseTime = cluster.strokes[0]?.t[0] || 0;
 
-    // Normalize coordinates so every word starts cleanly near (20, 20) with t=0
     const normalizedInk = cluster.strokes.map((s) => [
       s.x.map((x) => Math.round(x - cluster.minX + pad)),
       s.y.map((y) => Math.round(y - cluster.minY + pad)),
@@ -304,7 +317,6 @@ export function SmartNoteModal({
     return { best: "", alts: [] };
   };
 
-  // Recognize all word clusters on canvas and join them with clean single spaces!
   const evaluateCanvasWords = useCallback(async (): Promise<{
     sentence: string;
     alternatives: string[];
@@ -316,7 +328,6 @@ export function SmartNoteModal({
     setDetectedWordCount(clusters.length);
     redrawCanvas(clusters);
 
-    // Recognize every word cluster in parallel for instant speed
     const results = await Promise.all(clusters.map((c) => recognizeSingleWordCluster(c)));
 
     const words = results.map((r) => r.best).filter(Boolean);
@@ -326,7 +337,6 @@ export function SmartNoteModal({
       .replace(/\s+([.,!?;:])/g, "$1")
       .trim();
 
-    // Build alternative sentence variations from top candidates
     const altSentences: string[] = [];
     if (fullSentence) altSentences.push(fullSentence);
     for (let altIdx = 1; altIdx <= 3; altIdx++) {
@@ -372,7 +382,6 @@ export function SmartNoteModal({
     setLastAppendedChunk(cleanCandidate);
   };
 
-  // Convert & Commit current canvas words into the document sheet
   const handleConvertInkToText = useCallback(async () => {
     if (strokesRef.current.length === 0 || isRecognizing) return;
     if (autoCommitTimerRef.current) clearTimeout(autoCommitTimerRef.current);
@@ -450,7 +459,6 @@ export function SmartNoteModal({
     const pt = getCoordinates(e);
     const s = currentStrokeRef.current;
 
-    // Filter out sub-pixel jitter (< 2px) for cleaner vector curves
     const lastX = s.x[s.x.length - 1];
     const lastY = s.y[s.y.length - 1];
     if (Math.hypot(pt.x - lastX, pt.y - lastY) < 2) return;
@@ -476,12 +484,10 @@ export function SmartNoteModal({
       currentStrokeRef.current = null;
     }
 
-    // Show visual green word-cluster boxes immediately
     const clusters = segmentStrokesIntoWordClusters(strokesRef.current);
     setDetectedWordCount(clusters.length);
     redrawCanvas(clusters);
 
-    // 1. Live Ghost Preview after 450ms pause (so user sees exact sentence before it commits!)
     if (livePreviewTimerRef.current) clearTimeout(livePreviewTimerRef.current);
     livePreviewTimerRef.current = setTimeout(async () => {
       if (strokesRef.current.length > 0) {
@@ -490,7 +496,6 @@ export function SmartNoteModal({
       }
     }, 450);
 
-    // 2. Auto-Commit to page after 2.0s pause (gives plenty of time to dot 'i's or write full sentences!)
     if (autoConvert) {
       if (autoCommitTimerRef.current) clearTimeout(autoCommitTimerRef.current);
       autoCommitTimerRef.current = setTimeout(() => {
@@ -520,8 +525,8 @@ export function SmartNoteModal({
   };
 
   const toggleVoiceDictation = () => {
-    const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const win = window as SpeechRecognitionWindow;
+    const SpeechRecognition = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       return alert("Voice dictation is supported in Chrome, Edge, and Safari.");
     }
@@ -537,7 +542,7 @@ export function SmartNoteModal({
     recognition.continuous = true;
     recognition.interimResults = false;
 
-    recognition.onresult = (event: any) => {
+    recognition.onresult = (event: SpeechRecognitionEventLike) => {
       const transcript = event.results[event.results.length - 1][0].transcript.trim();
       if (transcript) {
         appendRecognizedText(transcript);
@@ -808,7 +813,9 @@ export function SmartNoteModal({
 
                   {candidates.length > 0 && (
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                      <span className="font-mono text-[10px] text-zinc-500 shrink-0">Tap to fix:</span>
+                      <span className="font-mono text-[10px] text-zinc-500 shrink-0">
+                        Tap to fix:
+                      </span>
                       {candidates.map((cand, idx) => (
                         <button
                           key={idx}
@@ -855,9 +862,7 @@ export function SmartNoteModal({
               <span className="text-xs font-semibold text-zinc-800">
                 📄 Live Typed Document Page (Editable):
               </span>
-              <span className="font-mono text-[11px] text-zinc-400">
-                {typedText.length} CHARS
-              </span>
+              <span className="font-mono text-[11px] text-zinc-400">{typedText.length} CHARS</span>
             </div>
 
             <textarea

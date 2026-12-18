@@ -14,9 +14,7 @@ import {
   Cpu,
   ArrowUpRight,
   Sparkles,
-  CheckCircle2,
 } from "lucide-react";
-
 interface LandingHeroProps {
   engineOnline: boolean;
   onLaunchTool: (
@@ -47,7 +45,7 @@ export function LandingHero({ engineOnline, onLaunchTool }: LandingHeroProps) {
       formats: ["SHORT NOTES", "AUTO MCQ QUIZ", "DEFINITIONS", "PDF EXPORT"],
       actionLabel: "Generate Study Pack",
     },
-    
+
     {
       id: "convert" as ToolMode,
       convertDir: "pdf_to_other" as ConvertDirection,
@@ -170,14 +168,18 @@ export function LandingHero({ engineOnline, onLaunchTool }: LandingHeroProps) {
                     <Sparkles className="w-3 h-3" />
                     Signature Feature
                   </span>
-                  <span className="font-mono text-[10px] text-zinc-400">STYLUS / S-PEN / MOUSE</span>
+                  <span className="font-mono text-[10px] text-zinc-400">
+                    STYLUS / S-PEN / MOUSE
+                  </span>
                 </div>
 
                 <h3 className="text-sm sm:text-base font-semibold mb-1.5">
                   Handwriting-to-Typed Note Pages
                 </h3>
                 <p className="text-xs text-zinc-400 leading-relaxed mb-4">
-                  Insert a blank sheet anywhere inside a lecture slide or PDF. Write naturally with your stylus—our Spatial Word-Cluster Engine boxes each word and converts it into crisp vector text.
+                  Insert a blank sheet anywhere inside a lecture slide or PDF. Write naturally with
+                  your stylus—our Spatial Word-Cluster Engine boxes each word and converts it into
+                  crisp vector text.
                 </p>
 
                 {/* Visual Mockup of W1, W2 Word Cluster Boxes */}
@@ -194,7 +196,11 @@ export function LandingHero({ engineOnline, onLaunchTool }: LandingHeroProps) {
                     </span>
                   </div>
                   <div className="text-[11px] text-zinc-300 border-t border-zinc-800 pt-2">
-                    → Output: <span className="text-white font-sans font-medium">&ldquo;Second Law Notes&rdquo;</span> (Vector A4 PDF)
+                    → Output:{" "}
+                    <span className="text-white font-sans font-medium">
+                      &ldquo;Second Law Notes&rdquo;
+                    </span>{" "}
+                    (Vector A4 PDF)
                   </div>
                 </div>
 
@@ -316,7 +322,8 @@ export function LandingHero({ engineOnline, onLaunchTool }: LandingHeroProps) {
                 01. Client-Side Acceleration
               </h4>
               <p className="text-xs text-zinc-500 leading-relaxed">
-                Page organization, Smart Note generation, Image-to-PDF, and PDF Merging run directly in your browser memory—bypassing cloud upload limits completely.
+                Page organization, Smart Note generation, Image-to-PDF, and PDF Merging run directly
+                in your browser memory—bypassing cloud upload limits completely.
               </p>
             </div>
           </div>
@@ -330,7 +337,8 @@ export function LandingHero({ engineOnline, onLaunchTool }: LandingHeroProps) {
                 02. Python PyMuPDF + OpenXML
               </h4>
               <p className="text-xs text-zinc-500 leading-relaxed">
-                Deep structural conversions (.DOCX, .PPTX, .XLSX, .MD, .HTML) and DPI stream compression are powered by our high-speed FastAPI backend.
+                Deep structural conversions (.DOCX, .PPTX, .XLSX, .MD, .HTML) and DPI stream
+                compression are powered by our high-speed FastAPI backend.
               </p>
             </div>
           </div>
@@ -344,7 +352,8 @@ export function LandingHero({ engineOnline, onLaunchTool }: LandingHeroProps) {
                 03. Zero-Storage Ephemeral Stream
               </h4>
               <p className="text-xs text-zinc-500 leading-relaxed">
-                Your documents are never saved to any database or disk. Every file is processed in volatile RAM streams and purged immediately upon download.
+                Your documents are never saved to any database or disk. Every file is processed in
+                volatile RAM streams and purged immediately upon download.
               </p>
             </div>
           </div>

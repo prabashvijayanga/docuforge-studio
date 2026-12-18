@@ -1,25 +1,24 @@
+import html
+import io
+import json
+import math
+import os
+import random
+import re
+import tempfile
+import zipfile
+from collections import Counter
+
+import docx
 import fitz  # PyMuPDF
-from PIL import Image
-from pdf2docx import Converter
-from pptx import Presentation
-from pptx.util import Inches
-from pptx.enum.shapes import MSO_SHAPE_TYPE
-from pptx.enum.text import PP_ALIGN
 import openpyxl
 from openpyxl.styles import Font, PatternFill
-import docx
-import io
-import zipfile
-import json
-import tempfile
-import os
-import html
-import re
-import base64
-from typing import List, Tuple
-import math
-import random
-from collections import Counter
+from pdf2docx import Converter
+from PIL import Image
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.enum.text import PP_ALIGN
+from pptx.util import Inches
 
 
 def process_organize_pdf(
@@ -75,7 +74,7 @@ def process_organize_pdf(
 
 
 def convert_images_to_pdf(
-    image_tuples: List[Tuple[str, bytes]],
+    image_tuples: list[tuple[str, bytes]],
     page_size: str = "A4",
     margin: int = 24
 ) -> io.BytesIO:
@@ -117,7 +116,7 @@ def convert_images_to_pdf(
     return output
 
 
-def merge_multiple_pdfs(pdf_bytes_list: List[bytes]) -> io.BytesIO:
+def merge_multiple_pdfs(pdf_bytes_list: list[bytes]) -> io.BytesIO:
     merged = fitz.open()
     for b in pdf_bytes_list:
         doc = fitz.open(stream=b, filetype="pdf")
@@ -470,7 +469,6 @@ def docx_to_pdf_stream(docx_bytes: bytes) -> io.BytesIO:
         return extract_legacy_binary_office_text(docx_bytes, "Word Document")
 
     archive = fitz.Archive()
-    img_counter = 0
     html_parts = ["<html><body>"]
 
     # Map relationship IDs to image blobs inside the DOCX package
@@ -878,10 +876,10 @@ _STOPWORDS = {
 }
 
 
-def _extract_pages_from_any_document(file_bytes: bytes, filename: str) -> List[Tuple[int, str, str]]:
+def _extract_pages_from_any_document(file_bytes: bytes, filename: str) -> list[tuple[int, str, str]]:
     """Returns list of (page_num, page_heading, page_text) from PDF, PPTX, DOCX, or TXT."""
     fname = filename.lower()
-    pages_data: List[Tuple[int, str, str]] = []
+    pages_data: list[tuple[int, str, str]] = []
 
     if fname.endswith(".pdf") or file_bytes.startswith(b"%PDF-"):
         doc = fitz.open(stream=file_bytes, filetype="pdf")
@@ -916,7 +914,7 @@ def _extract_pages_from_any_document(file_bytes: bytes, filename: str) -> List[T
     elif fname.endswith(".docx"):
         doc = docx.Document(io.BytesIO(file_bytes))
         current_heading = "Document Overview"
-        current_Paras: List[str] = []
+        current_Paras: list[str] = []
         sec_idx = 1
         for p in doc.paragraphs:
             t = p.text.strip()
