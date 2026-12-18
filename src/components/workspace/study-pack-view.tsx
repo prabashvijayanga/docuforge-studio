@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from "react";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { StudyPackResponse } from "@/types/document";
+import { exportStudyPackMarkdown, exportStudyPackPdf } from "@/lib/study-pdf-export";
 import {
   BookOpen,
   HelpCircle,
@@ -13,6 +13,7 @@ import {
   Clock,
   FileText,
   Award,
+  FileCode2,
 } from "lucide-react";
 
 interface StudyPackViewProps {
@@ -20,26 +21,11 @@ interface StudyPackViewProps {
   onReset: () => void;
 }
 
-function wrapLine(text: string, maxChars = 82): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let current = "";
-  for (const w of words) {
-    if ((current + " " + w).trim().length <= maxChars) {
-      current = (current + " " + w).trim();
-    } else {
-      if (current) lines.push(current);
-      current = w;
-    }
-  }
-  if (current) lines.push(current);
-  return lines.length > 0 ? lines : [""];
-}
-
 export function StudyPackView({ data, onReset }: StudyPackViewProps) {
   const [activeTab, setActiveTab] = useState<"notes" | "quiz">("notes");
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [showResults, setShowResults] = useState(false);
+  const [onlyMissed, setOnlyMissed] = useState(false);
 
   const handleSelectOption = (qId: number, optIdx: number) => {
     if (showResults) return;
@@ -48,119 +34,16 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
 
   const totalQuestions = data.quiz.length;
   const answeredCount = Object.keys(selectedAnswers).length;
+  const progressPct = totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
+
   const correctCount = data.quiz.reduce((acc, q) => {
     return acc + (selectedAnswers[q.id] === q.correctIndex ? 1 : 0);
   }, 0);
 
-  // Export clean printable PDF of either the Short Note or the Practice Quiz!
-  const handleDownloadStudyPdf = async (mode: "short_note" | "quiz_sheet") => {
-    const pdfDoc = await PDFDocument.create();
-    const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-    const pw = 595.28;
-    const ph = 841.89;
-    let page = pdfDoc.addPage([pw, ph]);
-    let y = ph - 50;
-
-    const ensureSpace = (needed: number) => {
-      if (y - needed < 50) {
-        page = pdfDoc.addPage([pw, ph]);
-        y = ph - 50;
-      }
-    };
-
-    const drawWrapped = (text: string, size: number, bold = false, indent = 45, color = rgb(0.12, 0.12, 0.15)) => {
-      const clean = text.replace(/[^\x20-\x7E\n]/g, "");
-      const lines = wrapLine(clean, bold ? 72 : 82);
-      for (const ln of lines) {
-        ensureSpace(size + 8);
-        page.drawText(ln, {
-          x: indent,
-          y,
-          size,
-          font: bold ? fontBold : fontReg,
-          color,
-        });
-        y -= size + 6;
-      }
-    };
-
-    if (mode === "short_note") {
-      drawWrapped(`SHORT NOTE: ${data.documentTitle.toUpperCase()}`, 16, true, 45, rgb(0.05, 0.05, 0.08));
-      drawWrapped(
-        `Pages: ${data.pageCount}  |  Words: ${data.wordCount}  |  Est. Revision Time: ${data.readingTimeMinutes} min`,
-        9.5,
-        false,
-        45,
-        rgb(0.45, 0.45, 0.5)
-      );
-      y -= 10;
-
-      if (data.keyTopics.length > 0) {
-        drawWrapped("KEY CONCEPTS & TOPICS", 12, true);
-        drawWrapped(data.keyTopics.join("  •  "), 10, false, 45);
-        y -= 10;
-      }
-
-      if (data.definitions.length > 0) {
-        drawWrapped("IMPORTANT DEFINITIONS & FORMULAS", 12, true);
-        for (const d of data.definitions) {
-          drawWrapped(`• ${d.term} (P.${d.page}): ${d.meaning}`, 10, false, 52);
-        }
-        y -= 10;
-      }
-
-      drawWrapped("HIGH-YIELD REVISION NOTES BY SECTION", 12, true);
-      for (const sec of data.sections) {
-        y -= 4;
-        drawWrapped(`${sec.heading} (Page ${sec.page})`, 11, true, 45);
-        for (const b of sec.bullets) {
-          drawWrapped(`- ${b}`, 10, false, 55);
-        }
-      }
-    } else {
-      drawWrapped(`PRACTICE QUIZ: ${data.documentTitle.toUpperCase()}`, 16, true);
-      drawWrapped(`Total Questions: ${data.quiz.length} Multiple-Choice Questions`, 10, false);
-      y -= 12;
-
-      data.quiz.forEach((q, idx) => {
-        ensureSpace(90);
-        drawWrapped(`Q${idx + 1}. ${q.question.replace(/\n/g, " ")}`, 10.5, true, 45);
-        q.options.forEach((opt, oIdx) => {
-          const letter = String.fromCharCode(65 + oIdx);
-          drawWrapped(`${letter}) ${opt}`, 10, false, 60);
-        });
-        y -= 8;
-      });
-
-      // Answer Key at the bottom
-      ensureSpace(120);
-      y -= 12;
-      drawWrapped("ANSWER KEY & EXPLANATIONS", 13, true);
-      data.quiz.forEach((q, idx) => {
-        const correctLetter = String.fromCharCode(65 + q.correctIndex);
-        drawWrapped(
-          `Q${idx + 1}: ${correctLetter} (${q.options[q.correctIndex]}) — ${q.explanation}`,
-          9.5,
-          false,
-          45
-        );
-      });
-    }
-
-    const pdfBytes = await pdfDoc.save();
-    const blob = new Blob([pdfBytes as unknown as BlobPart], { type: "application/pdf" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download =
-      mode === "short_note"
-        ? `${data.documentTitle}_Short_Note.pdf`
-        : `${data.documentTitle}_Practice_Quiz.pdf`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const displayedQuestions =
+    showResults && onlyMissed
+      ? data.quiz.filter((q) => selectedAnswers[q.id] !== q.correctIndex)
+      : data.quiz;
 
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-[#F8F9FA]">
@@ -181,15 +64,24 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => handleDownloadStudyPdf("short_note")}
+                onClick={() => exportStudyPackPdf(data, "short_note")}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span> Short Note PDF</span>
+                <span>Short Note PDF</span>
               </button>
               <button
                 type="button"
-                onClick={() => handleDownloadStudyPdf("quiz_sheet")}
+                onClick={() => exportStudyPackMarkdown(data)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-200 transition-colors"
+                title="Download Markdown for Notion or Obsidian"
+              >
+                <FileCode2 className="w-3.5 h-3.5" />
+                <span>.MD</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => exportStudyPackPdf(data, "quiz_sheet")}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-200 transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -214,8 +106,8 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
                 {data.pageCount} PAGES ANALYZED
               </span>
               <span className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                ~{data.readingTimeMinutes} MIN REVISION
+                <Clock className="w-3.5 h-3.5 text-zinc-400" />~{data.readingTimeMinutes} MIN
+                REVISION
               </span>
             </div>
 
@@ -251,7 +143,6 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
         {/* TAB 1: STRUCTURED SHORT NOTE */}
         {activeTab === "notes" && (
           <div className="space-y-5">
-            {/* Key Topics Cloud */}
             {data.keyTopics.length > 0 && (
               <div className="bg-white border border-zinc-200 rounded-xl p-5">
                 <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-400 mb-3">
@@ -270,7 +161,6 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
               </div>
             )}
 
-            {/* Key Definitions & Formulas */}
             {data.definitions.length > 0 && (
               <div className="bg-white border border-zinc-200 rounded-xl p-5">
                 <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-400 mb-3">
@@ -297,7 +187,6 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
               </div>
             )}
 
-            {/* Section-by-Section Bullet Summary */}
             <div className="space-y-4">
               {data.sections.map((sec, idx) => (
                 <div key={idx} className="bg-white border border-zinc-200 rounded-xl p-5">
@@ -327,6 +216,24 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
         {/* TAB 2: INTERACTIVE PRACTICE QUIZ */}
         {activeTab === "quiz" && (
           <div className="space-y-5">
+            {/* Progress Bar (Before Submit) */}
+            {!showResults && totalQuestions > 0 && (
+              <div className="bg-white border border-zinc-200 rounded-xl p-4 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
+                  <span>QUIZ COMPLETION PROGRESS</span>
+                  <span>
+                    {answeredCount} / {totalQuestions} ({progressPct}%)
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-zinc-900 transition-all duration-300"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Score Banner */}
             {showResults && (
               <div className="bg-zinc-900 text-white rounded-xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -345,27 +252,44 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedAnswers({});
-                    setShowResults(false);
-                  }}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-white text-zinc-900 hover:bg-zinc-100 shrink-0"
-                >
-                  Retry Quiz
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {correctCount < totalQuestions && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyMissed((prev) => !prev)}
+                      className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                        onlyMissed
+                          ? "bg-amber-500/20 border-amber-400 text-amber-200"
+                          : "border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+                      }`}
+                    >
+                      {onlyMissed ? "Show All" : "Missed Only"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAnswers({});
+                      setShowResults(false);
+                      setOnlyMissed(false);
+                    }}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-white text-zinc-900 hover:bg-zinc-100"
+                  >
+                    Retry Quiz
+                  </button>
+                </div>
               </div>
             )}
 
             {/* Questions List */}
-            {data.quiz.map((q, qIdx) => {
+            {displayedQuestions.map((q) => {
+              const originalNumber = data.quiz.findIndex((item) => item.id === q.id) + 1;
               const userChoice = selectedAnswers[q.id];
               return (
                 <div key={q.id} className="bg-white border border-zinc-200 rounded-xl p-5">
                   <div className="flex items-center justify-between gap-2 mb-2.5">
                     <span className="font-mono text-xs font-bold text-zinc-400">
-                      QUESTION {String(qIdx + 1).padStart(2, "0")}
+                      QUESTION {String(originalNumber).padStart(2, "0")}
                     </span>
                     <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-100 text-zinc-600">
                       SOURCE: PAGE {q.sourcePage}
@@ -381,10 +305,12 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
                       const isSelected = userChoice === optIdx;
                       const isCorrect = q.correctIndex === optIdx;
 
-                      let btnStyle = "border-zinc-200 bg-zinc-50/60 hover:border-zinc-400 text-zinc-800";
+                      let btnStyle =
+                        "border-zinc-200 bg-zinc-50/60 hover:border-zinc-400 text-zinc-800";
                       if (showResults) {
                         if (isCorrect) {
-                          btnStyle = "border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold";
+                          btnStyle =
+                            "border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold";
                         } else if (isSelected && !isCorrect) {
                           btnStyle = "border-red-500 bg-red-50 text-red-900";
                         }
@@ -426,7 +352,6 @@ export function StudyPackView({ data, onReset }: StudyPackViewProps) {
               );
             })}
 
-            {/* Submit Quiz Bar */}
             {!showResults && data.quiz.length > 0 && (
               <div className="bg-white border border-zinc-200 rounded-xl p-4 flex items-center justify-between">
                 <span className="text-xs font-mono text-zinc-500">

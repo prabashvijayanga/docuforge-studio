@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { arrayMove } from "@dnd-kit/sortable";
 import { ArrowLeft } from "lucide-react";
 import {
@@ -20,6 +20,7 @@ import {
   triggerBlobDownload,
 } from "@/lib/pdf-client-ops";
 import { ErrorBoundary } from "@/components/common/error-boundary";
+import { ToastBanner, ToastMessage, ToastType } from "@/components/common/toast-banner";
 import { StudioHeader } from "@/components/layout/studio-header";
 import { LandingHero } from "@/components/layout/landing-hero";
 import { InspectorSidebar } from "@/components/layout/inspector-sidebar";
@@ -49,6 +50,7 @@ export default function DocuForgeStudioPage() {
   const [loadingThumbnails, setLoadingThumbnails] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [studyPackData, setStudyPackData] = useState<StudyPackResponse | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const [noteModalOpen, setNoteModalOpen] = useState(false);
   const [insertAfterIdx, setInsertAfterIdx] = useState<number>(0);
@@ -63,6 +65,16 @@ export default function DocuForgeStudioPage() {
     convertFormat: "docx",
     imageDpi: 150,
   });
+
+  const notify = useCallback((type: ToastType, title: string, description?: string) => {
+    setToast({ id: String(Date.now()), type, title, description });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     docuforgeApi
@@ -108,7 +120,12 @@ export default function DocuForgeStudioPage() {
       try {
         setPages(await renderPdfPagesToThumbnails(selected[0]));
       } catch {
-        alert("Failed to render PDF preview. Ensure the PDF is valid and not password-protected.");
+        notify(
+          "error",
+          "Failed to render PDF preview",
+          "Ensure the file is a valid, unencrypted PDF document."
+        );
+        setFiles([]);
       } finally {
         setLoadingThumbnails(false);
       }
@@ -118,11 +135,17 @@ export default function DocuForgeStudioPage() {
         const formData = new FormData();
         formData.append("file", selected[0]);
         formData.append("question_count", "10");
-        const { data } = await docuforgeApi.generateStudyPack<StudyPackResponse>(formData);
+        const { data, processTimeMs } =
+          await docuforgeApi.generateStudyPack<StudyPackResponse>(formData);
         setStudyPackData(data);
+        notify(
+          "success",
+          "Study Pack Ready",
+          processTimeMs ? `Analyzed in ${Math.round(Number(processTimeMs))}ms` : undefined
+        );
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Failed to analyze document";
-        alert(`Study Pack generation failed: ${msg}`);
+        notify("error", "Study Pack Generation Failed", msg);
         setFiles([]);
       } finally {
         setIsProcessing(false);
@@ -151,7 +174,10 @@ export default function DocuForgeStudioPage() {
   };
 
   const handleDeletePage = (id: string) => {
-    if (pages.length <= 1) return alert("Document must contain at least one page.");
+    if (pages.length <= 1) {
+      notify("warning", "Cannot Delete Last Page", "A PDF document must keep at least one page.");
+      return;
+    }
     setDeletedHistory((prev) => [...prev, pages]);
     setPages((items) => items.filter((p) => p.id !== id));
   };
@@ -172,6 +198,7 @@ export default function DocuForgeStudioPage() {
         )
       );
       setEditingNotePageId(null);
+      notify("success", "Smart Note Updated");
       return;
     }
 
@@ -194,13 +221,14 @@ export default function DocuForgeStudioPage() {
       copy.splice(insertAfterIdx + 1, 0, newPage);
       return copy;
     });
+    notify("success", "Smart Note Page Inserted", `Added after page ${insertAfterIdx + 1}.`);
   };
 
   const handleBulkRangeAction = (rangeInput: string, action: "remove" | "keep"): boolean => {
     if (!rangeInput.trim()) return false;
     const targetSet = parsePageRange(rangeInput, pages.length);
     if (targetSet.size === 0) {
-      alert("Enter valid page numbers (e.g., 1-5, 8, 12-20)");
+      notify("warning", "Invalid Page Range", "Use formats like 1-5, 8, 12-20.");
       return false;
     }
 
@@ -208,12 +236,17 @@ export default function DocuForgeStudioPage() {
       action === "remove" ? !targetSet.has(idx + 1) : targetSet.has(idx + 1)
     );
     if (filtered.length === 0) {
-      alert("Cannot remove all pages from the document.");
+      notify("warning", "Operation Blocked", "Cannot remove all pages from the document.");
       return false;
     }
 
     setDeletedHistory((prev) => [...prev, pages]);
     setPages(filtered);
+    notify(
+      "success",
+      action === "remove" ? "Pages Removed" : "Pages Filtered",
+      `${filtered.length} page(s) remaining in workspace.`
+    );
     return true;
   };
 
@@ -225,18 +258,21 @@ export default function DocuForgeStudioPage() {
       if (activeTool === "organize") {
         const blob = await exportOrganizedPdfClient(files[0], pages, settings.watermarkText);
         triggerBlobDownload(blob, `edited_${files[0].name}`);
+        notify("success", "PDF Exported", "Compiled locally in browser memory.");
         return;
       }
 
       if (activeTool === "img2pdf") {
         const blob = await compileImagesToPdfClient(files, settings.pageSize, settings.pageMargin);
         triggerBlobDownload(blob, "compiled_images.pdf");
+        notify("success", "Images Compiled to PDF", `${files.length} image(s) merged.`);
         return;
       }
 
       if (activeTool === "merge") {
         const blob = await mergePdfsClient(files);
         triggerBlobDownload(blob, "merged_document.pdf");
+        notify("success", "PDFs Merged", `${files.length} documents combined.`);
         return;
       }
 
@@ -246,25 +282,43 @@ export default function DocuForgeStudioPage() {
 
       if (activeTool === "compress") {
         formData.append("level", settings.compressLevel);
-        const { data } = await docuforgeApi.compressPdf(formData);
+        const { data, processTimeMs } = await docuforgeApi.compressPdf(formData);
         triggerBlobDownload(data, `compressed_${files[0].name}`);
+        notify(
+          "success",
+          "PDF Compressed",
+          processTimeMs ? `Processed in ${Math.round(Number(processTimeMs))}ms` : undefined
+        );
       } else if (activeTool === "convert") {
         if (settings.convertDirection === "other_to_pdf") {
-          const { data } = await docuforgeApi.officeToPdf(formData);
+          const { data, processTimeMs } = await docuforgeApi.officeToPdf(formData);
           triggerBlobDownload(data, `${baseName}.pdf`);
+          notify(
+            "success",
+            "Converted to PDF",
+            processTimeMs ? `Processed in ${Math.round(Number(processTimeMs))}ms` : undefined
+          );
         } else {
           const route = PDF_CONVERT_ROUTES[settings.convertFormat];
           if (settings.convertFormat === "png_zip") {
             formData.append("dpi", String(settings.imageDpi));
           }
-          const { data } = await docuforgeApi.convertFromPdf(route.endpoint, formData);
+          const { data, processTimeMs } = await docuforgeApi.convertFromPdf(
+            route.endpoint,
+            formData
+          );
           triggerBlobDownload(data, `${baseName}${route.ext}`);
+          notify(
+            "success",
+            "Conversion Complete",
+            processTimeMs ? `Processed in ${Math.round(Number(processTimeMs))}ms` : undefined
+          );
         }
       }
     } catch (err: unknown) {
       console.error("Export Error:", err);
-      const msg = err instanceof Error ? err.message : "Ensure FastAPI server is running";
-      alert(`Processing failed: ${msg}`);
+      const msg = err instanceof Error ? err.message : "Ensure FastAPI engine is reachable";
+      notify("error", "Document Processing Failed", msg);
     } finally {
       setIsProcessing(false);
     }
@@ -380,6 +434,8 @@ export default function DocuForgeStudioPage() {
           }}
           onSaveNotePage={handleSaveNotePage}
         />
+
+        <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
       </div>
     </ErrorBoundary>
   );
